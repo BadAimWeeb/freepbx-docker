@@ -21,6 +21,10 @@ make_sure_freepbx_is_running() {
     echo "FreePBX not detected, running Asterisk only."
     /usr/local/src/freepbx/start_asterisk start
   fi
+
+  # HACK! codec_opus doesn't get loaded by default, even when including inside FreePBX to load, as for some reason it refused to load,
+  # so we manually load it after everything else
+  /usr/sbin/asterisk -rx "module load codec_opus" || true
 }
 
 ensure_freepbx_cli_links
