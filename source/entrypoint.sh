@@ -12,27 +12,48 @@ ensure_freepbx_cli_links() {
   done
 }
 
-# If FreePBX is installed (by detecting fwconsole), trigger start of FreePBX service to ensure all services are running
-make_sure_freepbx_is_running() {
+wait_for_freepbx() {
+  local deadline=$((SECONDS + 120)) output
+
+  # fwconsole bootstraps FreePBX and connects with its configured credentials.
+  echo "Waiting for the FreePBX database..."
+  until output="$(timeout 5 /usr/sbin/fwconsole --version 2>&1)"; do
+    if (( SECONDS >= deadline )); then
+      printf 'FreePBX database did not become ready: %s\n' "$output" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+start_pbx() {
   if [[ -x /usr/sbin/fwconsole ]]; then
-    echo "FreePBX detected, ensuring FreePBX services are running (including Asterisk)..."
-    /usr/sbin/fwconsole start || true
+    wait_for_freepbx
+    /usr/sbin/fwconsole start
   else
     echo "FreePBX not detected, running Asterisk only."
     /usr/local/src/freepbx/start_asterisk start
   fi
 
-  # HACK! codec_opus doesn't get loaded by default, even when including inside FreePBX to load, as for some reason it refused to load,
-  # so we manually load it after everything else
-  /usr/sbin/asterisk -rx "module load codec_opus" || true
+  if ! /usr/sbin/asterisk -rx "core show uptime"; then
+    echo "Asterisk is not responding after startup." >&2
+    return 1
+  fi
 }
 
 ensure_freepbx_cli_links
 
+# A stopped container can leave a PID file that points to an unrelated process after restart.
+(
+  . "${APACHE_ENVVARS:-${APACHE_CONFDIR:-/etc/apache2}/envvars}"
+  rm -f -- "$APACHE_PID_FILE"
+)
+
 # Restoring backup of Opus and third-party documentation
 if [[ -d /image_backup/asterisk_documentation_thirdparty ]]; then
   echo "Restoring backup of Opus and third-party documentation..."
-  cp -r /image_backup/asterisk_documentation_thirdparty/* /var/lib/asterisk/documentation/thirdparty/
+  install -d -o asterisk -g asterisk /var/lib/asterisk/documentation/thirdparty
+  cp -r /image_backup/asterisk_documentation_thirdparty/. /var/lib/asterisk/documentation/thirdparty/
 fi
 
 # Start cron
@@ -42,6 +63,6 @@ fi
 service postfix start
 
 # Start Asterisk & FreePBX service
-make_sure_freepbx_is_running &
+start_pbx
 
 exec apache2ctl -D FOREGROUND
