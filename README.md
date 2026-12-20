@@ -4,19 +4,18 @@ This is MVP [Docker Compose](https://docs.docker.com/compose/) application for h
 
 Upon starting this multi-container application, it will give you a turnkey PBX system for SIP calling.
 
-* FreePBX 17.0.21
-* PHP 8.2.29
-* Asterisk 21.10.2
-* Opus 1.3.1
-* Opusfile 0.12
-* MariaDB 10.11.14
-* Fail2ban pre-configured with restrictive enforcement rules
+* FreePBX 17.0.35 (framework)
+* PHP 8.2 with Debian security updates; optional PHP 8.3 for open-source modules
+* Asterisk 22.12.0 LTS
+* Opus 1.6.1
+* Opusfile 0.12 (latest upstream release)
+* MariaDB 11.8 LTS
+* Fail2ban 1.1.0, pre-configured with restrictive enforcement rules
 * Email notifications
 * Logrotate configured also for Asterisk and Freepbx
 * Supports data persistence
-* Base image Debian [debian:bookworm-slim](https://hub.docker.com/_/debian/)
-* Apache 2.4.65
-* NodeJS v18.20.4
+* Debian 12 (Bookworm) slim, with Apache 2.4 and system packages from Debian
+* Node.js 22 LTS
 * DAHDI channel not supported
 
 ### Ports
@@ -76,11 +75,12 @@ chmod 600 mysql_root_password.txt freepbxuser_password.txt sasl_passwd.txt
 
 3. OPTION A: build the image from scratch:
 ```bash
-cd source && sudo docker build -t your-image-name:your-tag .
+docker build --pull -t freepbx-local:php82 source
+export FREEPBX_IMAGE=freepbx-local:php82
 ```
-Then edit the value of `services.freepbx.image` in the [docker-compose.yaml](docker-compose.yaml) by setting the proper image version and tag.
+Set `FREEPBX_IMAGE` in `.env` to persist the image choice, including when running `sudo bash run.sh`.
 
-3. OPTION B: if you want to use the pre-built image published by GitHub Actions, the compose file already points to the GHCR image `ghcr.io/BadAimWeeb/freepbx-docker:latest`
+3. OPTION B: use the image published by GitHub Actions. The Compose file defaults to `ghcr.io/badaimweeb/freepbx-docker:latest`.
 
 4. Configure RTP ports on the host and build + run the Compose project:
 ```bash
@@ -92,6 +92,9 @@ sudo bash run.sh --rtp 10000-20000
 
 # Install Freepbx
 sudo bash run.sh --install-freepbx
+# Update the bundled FreePBX modules before exposing the web UI.
+sudo docker compose exec freepbx fwconsole ma upgradeall
+sudo docker compose exec freepbx fwconsole reload
 
 # Optional, clean up containers, network and volumes
 sudo bash run.sh --clean-all
@@ -104,6 +107,23 @@ sudo docker compose exec -it freepbx certbot --apache -d your.domain.com --email
 ```
 
 Login to the web server's admin URL and start configuring the system!
+
+## PHP 8.3 (Open-Source Modules Only)
+
+[Sangoma supports only PHP 8.2 with FreePBX 17](https://sangomakb.atlassian.net/wiki/spaces/FP/pages/279052296/Version+17+FAQ). Debian continues shipping security fixes for its PHP packages [under Bookworm LTS](https://wiki.debian.org/LTS/Bookworm). Use the default image for deployments that require Sangoma support or commercial modules. The [official PHP 8.4 upgrade path](https://community.freepbx.org/t/php-8-2-is-scheduled-to-reach-end-of-life-on-2026-12-31-can-we-update-freepbx-17-to-8-3/110601/13) is FreePBX 18 on Debian 13, not FreePBX 17.
+
+For an open-source-only deployment with fresh volumes, build PHP 8.3 from the [DEB.SURY.ORG package repository](https://deb.sury.org/) and set `FREEPBX_IMAGE=freepbx-local:php83` in `.env`:
+
+```bash
+docker build --pull --build-arg PHP_VERSION=8.3 -t freepbx-local:php83 source
+```
+
+## Upgrading an Existing Deployment
+
+1. Before recreating any containers, take a FreePBX backup and copy it off the container. Take a MariaDB dump, stop the stack, and snapshot the `mysql_data`, `etc_data`, and `var_data` volumes for rollback. Keep the old image tags and configuration.
+2. For a PHP branch change, use a fresh Compose deployment and restore the FreePBX backup. A reused `etc_data` volume masks the new image's Apache and PHP configuration. Do not delete the old volumes to make the new image boot.
+3. To retain PHP 8.2 and upgrade the existing database in place, start `db` with the new Compose file once backed up. The [MariaDB image](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/mariadb-server-docker-official-image-environment-variables) upgrades the data directory automatically. Check that `db` is healthy before starting FreePBX. To roll back MariaDB, restore the snapshot before starting the old image; do not reuse the upgraded data directory.
+4. Update installed FreePBX modules with `docker compose exec freepbx fwconsole ma upgradeall`, then apply configuration with `docker compose exec freepbx fwconsole reload`. Replacing the image alone does not upgrade modules stored in `var_data`. Check the web UI and place a test call before returning the PBX to service.
 
 
 **If you find this project useful or inspiring**
