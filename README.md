@@ -125,6 +125,8 @@ docker build --pull --build-arg PHP_VERSION=8.3 -t freepbx-local:php83 source
 3. To retain PHP 8.2 and upgrade the existing database in place, start `db` with the new Compose file once backed up. The [MariaDB image](https://mariadb.com/docs/server/server-management/automated-mariadb-deployment-and-administration/docker-and-mariadb/mariadb-server-docker-official-image-environment-variables) upgrades the data directory automatically. Check that `db` is healthy before starting FreePBX. To roll back MariaDB, restore the snapshot before starting the old image; do not reuse the upgraded data directory.
 4. Update installed FreePBX modules with `docker compose exec freepbx fwconsole ma upgradeall`, then apply configuration with `docker compose exec freepbx fwconsole reload`. Replacing the image alone does not upgrade modules stored in `var_data`. Check the web UI and place a test call before returning the PBX to service.
 
+When reusing `var_data` from Asterisk 21, the container replaces the old `core-en_US.xml` with the image's matching copy before Asterisk starts. No manual documentation reset is needed.
+
 
 **If you find this project useful or inspiring**
 

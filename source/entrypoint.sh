@@ -49,12 +49,36 @@ ensure_freepbx_cli_links
   rm -f -- "$APACHE_PID_FILE"
 )
 
-# Restoring backup of Opus and third-party documentation
-if [[ -d /image_backup/asterisk_documentation_thirdparty ]]; then
-  echo "Restoring backup of Opus and third-party documentation..."
-  install -d -o asterisk -g asterisk /var/lib/asterisk/documentation/thirdparty
-  cp -r /image_backup/asterisk_documentation_thirdparty/. /var/lib/asterisk/documentation/thirdparty/
-fi
+restore_asterisk_core_documentation() (
+  local source_file=/usr/local/share/asterisk/core-en_US.xml
+  local destination=/var/lib/asterisk/documentation/core-en_US.xml
+  local temporary_file
+
+  # Asterisk 21's XML lacks the taskpool definition Stasis needs in Asterisk 22.
+  if cmp -s -- "$source_file" "$destination"; then
+    return
+  fi
+
+  # Stage the XML beside the destination so a failed copy cannot leave a partial file.
+  if ! mkdir -p -- "${destination%/*}" ||
+    ! temporary_file=$(mktemp -- "$destination.XXXXXX"); then
+    printf 'Failed to prepare Asterisk core documentation at %s\n' "$destination" >&2
+    return 1
+  fi
+  trap 'rm -f -- "$temporary_file"' EXIT
+
+  if ! install -o asterisk -g asterisk -m 0644 -- "$source_file" "$temporary_file" ||
+    ! mv -fT -- "$temporary_file" "$destination"; then
+    printf 'Failed to restore Asterisk core documentation at %s\n' "$destination" >&2
+    return 1
+  fi
+)
+
+restore_asterisk_core_documentation
+
+# Keep the bundled Opus and third-party documentation visible under /var.
+install -d -o asterisk -g asterisk /var/lib/asterisk/documentation/thirdparty
+cp -r /image_backup/asterisk_documentation_thirdparty/. /var/lib/asterisk/documentation/thirdparty/
 
 # Start cron
 /usr/sbin/cron &

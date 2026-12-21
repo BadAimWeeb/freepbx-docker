@@ -65,7 +65,8 @@ RUN set -eux \
   && sed -i 's|;rungroup|rungroup|' /etc/asterisk/asterisk.conf \
   && echo "/usr/lib64" >> /etc/ld.so.conf.d/x86_64-linux-gnu.conf \
   && ldconfig \
-  # Making exception for Opus and third-party documentation (requires documentation which is stored in /var)
+  # Keep the core XML outside the persisted /var mount for upgrades.
+  && install -D -m 0644 /var/lib/asterisk/documentation/core-en_US.xml /usr/local/share/asterisk/core-en_US.xml \
   && mkdir /image_backup \
   && cp -r /var/lib/asterisk/documentation/thirdparty /image_backup/asterisk_documentation_thirdparty \
   && rm -rf "/usr/src/asterisk-${ASTERISK_VERSION}" "asterisk-${ASTERISK_VERSION}.tar.gz" asterisk.sha256
